@@ -19,7 +19,13 @@ def resource(name):
 def fetch_url(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=20) as r:
-        return r.read()
+        size = r.headers.get("Content-Length")
+        if size and int(size) > MAX_TOTAL:
+            raise RuntimeError("在线资源超过 300MB。")
+        data = r.read(MAX_TOTAL + 1)
+        if len(data) > MAX_TOTAL:
+            raise RuntimeError("在线资源超过 300MB。")
+        return data
 
 
 def localize(text, log, fetch=fetch_url):
@@ -33,6 +39,10 @@ def localize(text, log, fetch=fetch_url):
             data = fetch(url)
         except Exception as e:
             log(f"  下载失败，保留在线链接：{url}（{e}）")
+            cache[url] = None
+            return None
+        if sum(map(len, extra.values())) + len(data) > MAX_TOTAL:
+            log(f"  跳过过大的在线资源：{url}")
             cache[url] = None
             return None
         base = re.sub(r"[^\w.\-]", "_", os.path.basename(urlparse(url).path) or "file")
@@ -65,8 +75,12 @@ def localize(text, log, fetch=fetch_url):
 
 def build_zip(html_path, include_folder, offline, title, width, height, log, skip_paths=()):
     html_path = Path(html_path).resolve()
+    if html_path.suffix.lower() not in (".html", ".htm") or not html_path.is_file():
+        raise RuntimeError("请选择存在的 .html 或 .htm 文件。")
     folder = html_path.parent
     raw = html_path.read_bytes()
+    if len(raw) > MAX_TOTAL:
+        raise RuntimeError("HTML 文件超过 300MB。")
     extra = {}
     if offline:
         try:
@@ -74,6 +88,8 @@ def build_zip(html_path, include_folder, offline, title, width, height, log, ski
             log("正在检查网页里的在线资源……")
             new_text, extra = localize(text, log)
             if extra:
+                if len(raw) + sum(map(len, extra.values())) > MAX_TOTAL:
+                    raise RuntimeError("网页和下载的在线资源总大小超过 300MB。")
                 raw = new_text.encode("utf-8")
             else:
                 log("  没有需要下载的在线资源。")
@@ -86,7 +102,7 @@ def build_zip(html_path, include_folder, offline, title, width, height, log, ski
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         if include_folder:
             for p in folder.rglob("*"):
-                if not p.is_file() or p == html_path or p.resolve() in skip:
+                if p.is_symlink() or not p.is_file() or p == html_path or p.resolve() in skip:
                     continue
                 rel = p.relative_to(folder)
                 if any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts):
@@ -297,6 +313,14 @@ def main_gui():
         name, out = v_name.get().strip(), v_out.get().strip()
         if not v_html.get() or not name or not out.lower().endswith(".exe"):
             return messagebox.showerror("HTML 转 EXE", "请选择 HTML 文件、填写名称，并确保输出路径以 .exe 结尾。")
+        if len(name) > 100:
+            return messagebox.showerror("HTML 转 EXE", "软件名称不能超过 100 个字符。")
+        if not (320 <= w <= 7680 and 240 <= h <= 4320):
+            return messagebox.showerror("HTML 转 EXE", "窗口宽度需为 320–7680，高度需为 240–4320。")
+        if os.path.isdir(out):
+            return messagebox.showerror("HTML 转 EXE", "输出位置指向一个文件夹，请选择 .exe 文件路径。")
+        if os.path.exists(out) and not messagebox.askyesno("覆盖现有文件", f"文件已存在：\n{out}\n\n要覆盖它吗？"):
+            return
         if v_folder.get() and folder_size_over(os.path.dirname(v_html.get()), 20 * 1024 * 1024):
             if not messagebox.askokcancel("HTML 转 EXE", "该文件夹超过 20 MB，会让软件变得很大。\n\n确定要把整个文件夹一起打包吗？"):
                 return
