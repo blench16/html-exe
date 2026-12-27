@@ -11,7 +11,7 @@ a = Analysis(
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, a.binaries, a.datas, [], name='stub_browser',
-    icon=os.path.join(SPECPATH, 'assets', 'html2exe.ico'),
+    icon=os.path.join(SPECPATH, 'assets', 'app-default.ico'),
     debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
     console=False,
 )

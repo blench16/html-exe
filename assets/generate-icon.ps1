@@ -1,4 +1,5 @@
-param([string]$OutputDirectory = $PSScriptRoot)
+param([string]$OutputDirectory = $PSScriptRoot,
+      [ValidateSet('brand', 'app')][string]$Kind = 'brand')
 
 Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
@@ -18,6 +19,7 @@ $bitmap = [System.Drawing.Bitmap]::new(1024, 1024, [System.Drawing.Imaging.Pixel
 $g = [System.Drawing.Graphics]::FromImage($bitmap)
 $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
 $g.ScaleTransform(4, 4)
+if ($Kind -eq 'brand') {
 $background = New-RoundedPath 8 8 240 240 48
 $gradient = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
     [System.Drawing.Rectangle]::new(8, 8, 240, 240),
@@ -43,6 +45,31 @@ $arrow.StartCap = $arrow.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
 $arrow.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
 $g.DrawLine($arrow, 178, 183, 212, 183)
 $g.DrawLines($arrow, [System.Drawing.Point[]]@([System.Drawing.Point]::new(198, 169), [System.Drawing.Point]::new(212, 183), [System.Drawing.Point]::new(198, 197)))
+} else {
+    $background = New-RoundedPath 25 43 206 170 20
+    $gradient = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
+        [System.Drawing.Rectangle]::new(25, 43, 206, 170),
+        [System.Drawing.ColorTranslator]::FromHtml('#526479'),
+        [System.Drawing.ColorTranslator]::FromHtml('#344256'), 90)
+    $g.FillPath($gradient, $background)
+    $window = New-RoundedPath 33 51 190 154 14
+    $brush = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#F1F4F7'))
+    $g.FillPath($brush, $window)
+    $gold = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#AAB9C8'))
+    $state = $g.Save()
+    $g.SetClip($window)
+    $g.FillRectangle($gold, 33, 51, 190, 38)
+    $g.Restore($state)
+    $pen = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#63788E'), 7)
+    $pen.StartCap = $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $g.DrawLine($pen, 49, 70, 52, 70)
+    $g.DrawLine($pen, 66, 70, 69, 70)
+    $arrow = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#C0CCD8'), 7)
+    $arrow.StartCap = $arrow.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $g.DrawLine($arrow, 58, 120, 159, 120)
+    $g.DrawLine($arrow, 58, 141, 183, 141)
+    $g.DrawLine($arrow, 58, 162, 133, 162)
+}
 $g.Dispose()
 
 $sizes = @(16, 24, 32, 48, 64, 128, 256)
@@ -60,8 +87,9 @@ foreach ($size in $sizes) {
     $stream.Dispose()
     $small.Dispose()
 }
-[System.IO.File]::WriteAllBytes((Join-Path $OutputDirectory 'html2exe.png'), $images[-1])
-$file = [System.IO.File]::Create((Join-Path $OutputDirectory 'html2exe.ico'))
+$basename = if ($Kind -eq 'brand') { 'html2exe' } else { 'app-default' }
+[System.IO.File]::WriteAllBytes((Join-Path $OutputDirectory "$basename.png"), $images[-1])
+$file = [System.IO.File]::Create((Join-Path $OutputDirectory "$basename.ico"))
 $writer = [System.IO.BinaryWriter]::new($file)
 try {
     $writer.Write([uint16]0); $writer.Write([uint16]1); $writer.Write([uint16]$sizes.Count)

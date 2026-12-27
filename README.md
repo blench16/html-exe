@@ -4,11 +4,12 @@
 
 将静态 HTML 网页打包为 Windows EXE。可设置应用名称、窗口尺寸、输出位置和 EXE 图标。
 
-从 [最新发行版](https://github.com/blench16/html-exe/releases/latest) 下载 `HTML2EXE-Setup-v0.6.0.exe`。运行安装向导，选择安装位置和快捷方式选项。安装完成后可从所选位置启动。
+从 [最新发行版](https://github.com/blench16/html-exe/releases/latest) 下载 `HTML2EXE-Setup-v0.7.0.exe`。运行安装向导，选择安装位置和快捷方式选项。安装完成后可从所选位置启动。
 
 ## 本次更新
 
-- 默认使用 HTML2EXE 图标。可选择 ICO 或 PNG 覆盖，也可恢复默认图标。
+- 生成的 EXE 默认使用通用应用图标，与 HTML2EXE 工具图标区分。可选择 ICO 或 PNG 覆盖，也可恢复默认图标。
+- 移除图标栏中的默认图标提示文字。桌面快捷方式使用生成 EXE 的图标。
 - 默认收集 HTML、CSS 和 JavaScript 中可识别的本地资源。整个文件夹打包移至高级选项。
 - 动态加载的文件可通过“补充资源”手动添加。超过 300 MB 时会提示当前文件。
 - 界面仅保留“下载目录”作为生成 EXE 的保存位置。

@@ -31,7 +31,7 @@ exe = EXE(
     a.datas,
     [],
     name='stub',
-    icon=os.path.join(SPECPATH, 'assets', 'html2exe.ico'),
+    icon=os.path.join(SPECPATH, 'assets', 'app-default.ico'),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

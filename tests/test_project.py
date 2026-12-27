@@ -65,7 +65,7 @@ class ProjectTests(unittest.TestCase):
                 self.assertIn("unrelated.bin", archive.namelist())
 
     @unittest.skipUnless(os.name == "nt" and Path("dist/stub_browser.exe").is_file(), "需要 Windows 轻量启动器")
-    def test_default_brand_icon(self):
+    def test_default_application_icon(self):
         with RetryTemporaryDirectory() as temp, patch.dict(os.environ, {"LOCALAPPDATA": temp}):
             root = Path(temp)
             html, output = root / "page.html", root / "demo.exe"
@@ -90,7 +90,8 @@ class ProjectTests(unittest.TestCase):
                 self.assertTrue(resource)
                 address = kernel.LockResource(kernel.LoadResource(handle, resource))
                 image = ctypes.string_at(address, kernel.SizeofResource(handle, resource))
-                self.assertIn(image, [data for _, data in exe_icon.icon_images("assets/html2exe.ico")])
+                self.assertIn(image, [data for _, data in exe_icon.icon_images("assets/app-default.ico")])
+                self.assertNotIn(image, [data for _, data in exe_icon.icon_images("assets/html2exe.ico")])
             finally:
                 kernel.FreeLibrary(handle)
 
