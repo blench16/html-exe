@@ -4,6 +4,7 @@ import json
 import os
 import struct
 import tempfile
+import time
 import unittest
 import zipfile
 import zlib
@@ -14,6 +15,18 @@ import builder
 import exe_icon
 import payload
 import stub
+import windows_shell
+
+
+class RetryTemporaryDirectory(tempfile.TemporaryDirectory):
+    def cleanup(self):
+        for attempt in range(10):
+            try:
+                return super().cleanup()
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.3)
 
 
 def png_icon(size=32):
@@ -25,6 +38,20 @@ def png_icon(size=32):
 
 
 class ProjectTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "需要 Windows")
+    def test_desktop_shortcut(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "示例.exe"
+            target.write_bytes(b"test")
+            first = windows_shell.create_shortcut(target, root)
+            second = windows_shell.create_shortcut(target, root)
+            self.assertTrue(first.is_file())
+            self.assertTrue(second.is_file())
+            self.assertNotEqual(first, second)
+            self.assertGreater(first.stat().st_size, 76)
+            self.assertTrue(windows_shell.known_folder("downloads").is_absolute())
+
     def test_zip_title_and_assets(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -52,7 +79,7 @@ class ProjectTests(unittest.TestCase):
 
     @unittest.skipUnless(Path("dist/stub.exe").is_file(), "需要先构建 WebView 启动器")
     def test_webview_package_selftest(self):
-        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"LOCALAPPDATA": temp}):
+        with RetryTemporaryDirectory() as temp, patch.dict(os.environ, {"LOCALAPPDATA": temp}):
             root = Path(temp)
             html, output = root / "page.html", root / "demo.exe"
             html.write_text("<h1>Hello</h1>", encoding="utf-8")
@@ -70,7 +97,7 @@ class ProjectTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt" and Path("dist/stub_browser.exe").is_file(),
                          "需要先构建轻量启动器")
     def test_windows_build_with_icon(self):
-        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"LOCALAPPDATA": temp}):
+        with RetryTemporaryDirectory() as temp, patch.dict(os.environ, {"LOCALAPPDATA": temp}):
             root = Path(temp)
             html, icon, output = root / "page.html", root / "icon.png", root / "demo.exe"
             html.write_text("<h1>Hello</h1>", encoding="utf-8")

@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 import payload
 from exe_icon import icon_images, make_icon_stub
+from windows_shell import known_folder, create_shortcut
 
 MAX_TOTAL = 300 * 1024 * 1024
 SKIP_DIRS = {"__pycache__", "node_modules", ".git"}
@@ -171,8 +172,8 @@ def main_gui():
     def px(n):
         return int(n * scale)
 
-    root.geometry(f"{px(620)}x{px(780)}")
-    root.minsize(px(540), px(700))
+    root.geometry(f"{px(620)}x{px(830)}")
+    root.minsize(px(540), px(740))
 
     fams = set(tkfont.families())
     ui = next((f for f in ("Microsoft YaHei UI", "Segoe UI") if f in fams), "TkDefaultFont")
@@ -208,15 +209,13 @@ def main_gui():
     st.configure("Thin.Horizontal.TProgressbar", troughcolor=PANEL, background=FG, bordercolor=PANEL,
                  lightcolor=FG, darkcolor=FG, thickness=px(3))
 
-    desktop = Path.home() / "Desktop"
-    if not desktop.exists():
-        desktop = Path.home()
-
     v_html, v_name, v_out = tk.StringVar(), tk.StringVar(value="我的应用"), tk.StringVar()
+    downloads = known_folder("downloads")
+    v_dir = tk.StringVar(value=str(downloads if downloads.is_dir() else Path.home()))
+    v_shortcut = tk.BooleanVar(value=True)
     v_w, v_h = tk.StringVar(value="1280"), tk.StringVar(value="800")
     v_folder, v_off = tk.BooleanVar(value=False), tk.BooleanVar(value=True)
     v_icon, v_light = tk.StringVar(), tk.BooleanVar(value=True)
-    auto_out = [True]
 
     def filename_for(name):
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip().rstrip(". ") or "app"
@@ -225,10 +224,12 @@ def main_gui():
         return name + ".exe"
 
     def sync_name(*_):
-        if auto_out[0] and v_out.get():
-            v_out.set(str(Path(v_out.get()).parent / filename_for(v_name.get())))
+        folder = v_dir.get().strip()
+        v_out.set(str(Path(folder) / filename_for(v_name.get())) if folder else "")
 
     v_name.trace_add("write", sync_name)
+    v_dir.trace_add("write", sync_name)
+    sync_name()
 
     wrap = ttk.Frame(root, padding=(px(32), px(28), px(32), px(20)))
     wrap.pack(fill="both", expand=True)
@@ -242,17 +243,13 @@ def main_gui():
     def pick_html():
         p = filedialog.askopenfilename(title="选择 HTML 文件", filetypes=[("HTML", "*.html *.htm")])
         if p:
-            auto_out[0] = True
             v_html.set(p)
             v_name.set(Path(p).stem)
-            v_out.set(str(desktop / filename_for(v_name.get())))
 
-    def pick_out():
-        p = filedialog.asksaveasfilename(title="保存为", defaultextension=".exe", filetypes=[("程序", "*.exe")],
-                                         initialfile=Path(v_out.get() or "app.exe").name)
+    def pick_dir():
+        p = filedialog.askdirectory(title="选择 EXE 保存目录", initialdir=v_dir.get() or str(Path.home()))
         if p:
-            auto_out[0] = False
-            v_out.set(p)
+            v_dir.set(p)
 
     def pick_icon():
         p = filedialog.askopenfilename(title="选择 EXE 图标", filetypes=[("图标或 PNG", "*.ico *.png")])
@@ -287,14 +284,16 @@ def main_gui():
     ttk.Label(sz, text="×", style="Dim.TLabel").pack(side="left", padx=px(6))
     ttk.Entry(sz, textvariable=v_h, width=6).pack(side="left")
 
-    out_entry = path_row("输出位置", v_out, "另存为", pick_out, top=px(16))
-    out_entry.bind("<KeyPress>", lambda _: auto_out.__setitem__(0, False))
-    out_entry.bind("<<Paste>>", lambda _: auto_out.__setitem__(0, False))
-    out_entry.bind("<<Cut>>", lambda _: auto_out.__setitem__(0, False))
+    path_row("下载目录（EXE 保存位置）", v_dir, "选择", pick_dir, top=px(16))
+    output_box = ttk.Frame(wrap)
+    output_box.pack(fill="x", pady=(px(8), 0))
+    label(output_box, "输出文件")
+    ttk.Entry(output_box, textvariable=v_out, state="readonly").pack(fill="x")
     path_row("EXE 图标（可选，ICO 或 PNG）", v_icon, "选择", pick_icon, top=px(16))
 
     opts = ttk.Frame(wrap)
     opts.pack(fill="x", pady=(px(20), 0))
+    ttk.Checkbutton(opts, text="打包后创建桌面快捷方式", variable=v_shortcut).pack(anchor="w")
     ttk.Checkbutton(opts, text="轻量模式（使用系统 Edge 或 Chrome）", variable=v_light).pack(anchor="w")
     ttk.Checkbutton(opts, text="同时打包 HTML 所在文件夹", variable=v_folder).pack(anchor="w")
     ttk.Label(opts, text="仅当网页还用到同文件夹里的 CSS、JS、图片时才需要勾选",
@@ -351,6 +350,9 @@ def main_gui():
             return messagebox.showerror("HTML 转 EXE", "请选择 HTML 文件、填写名称，并确保输出路径以 .exe 结尾。")
         if len(name) > 100:
             return messagebox.showerror("HTML 转 EXE", "软件名称不能超过 100 个字符。")
+        if not v_dir.get().strip() or not Path(v_dir.get().strip()).is_dir():
+            return messagebox.showerror("HTML 转 EXE", "请选择存在的下载目录。")
+        out = str(Path(out).resolve())
         icon = v_icon.get().strip() or None
         if icon:
             try:
@@ -370,12 +372,22 @@ def main_gui():
         btn.config(state="disabled", text="正在打包…")
         bar.start(12)
         html, include_folder, offline, lightweight = v_html.get(), v_folder.get(), v_off.get(), v_light.get()
+        want_shortcut = v_shortcut.get()
 
         def work():
             ok = False
+            shortcut = None
+            shortcut_error = None
             try:
                 ok = do_build(html, out, name, w, h, include_folder, offline, log,
                               icon=icon, lightweight=lightweight)
+                if ok and want_shortcut:
+                    try:
+                        shortcut = create_shortcut(out)
+                        log(f"快捷方式：{shortcut}")
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        shortcut_error = str(exc)
+                        log(f"警告：{shortcut_error}")
             except Exception as e:
                 log(f"失败：{e}")
 
@@ -385,6 +397,12 @@ def main_gui():
                 if ok:
                     open_btn.config(command=lambda: subprocess.Popen(["explorer", "/select,", os.path.normpath(out)]))
                     open_btn.pack(anchor="e")
+                    detail = f"EXE 已保存到：\n{out}"
+                    if shortcut:
+                        detail += f"\n\n桌面快捷方式：\n{shortcut}"
+                    elif shortcut_error:
+                        detail += f"\n\n快捷方式创建失败：\n{shortcut_error}"
+                    messagebox.showinfo("打包完成", detail)
             root.after(0, done)
         threading.Thread(target=work, daemon=True).start()
 
