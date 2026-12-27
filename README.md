@@ -4,9 +4,12 @@
 
 将静态 HTML 网页打包为 Windows EXE。可设置应用名称、窗口尺寸、输出位置和 EXE 图标。
 
-可从 [最新发行版](https://github.com/blench16/html-exe/releases/latest) 下载 Windows 打包工具。
+从 [最新发行版](https://github.com/blench16/html-exe/releases/latest) 下载 `HTML2EXE-Setup-v0.5.0.exe`。运行安装向导，选择安装位置和快捷方式选项。安装完成后可从所选位置启动。
 
 ## 本次更新
+
+- 新增 Windows 安装包。安装向导可选择安装目录，以及是否创建桌面或开始菜单快捷方式。
+- 安装完成后不会自动启动 HTML2EXE。请从所选安装目录或快捷方式启动。
 
 - 新增下载目录选择，默认使用 Windows 下载文件夹，打包完成后显示 EXE 的完整路径。
 - 可勾选创建桌面快捷方式，默认开启。已有同名快捷方式时会使用新的名称。
@@ -22,7 +25,7 @@
 
 ## 使用
 
-打开 `HTML2EXE.exe`，选择 HTML 文件，填写软件名称并按需选择图标和下载目录。输出文件名会随软件名称更新。勾选“打包后创建桌面快捷方式”可在打包成功后创建快捷方式。
+打开 `HTML2EXE.exe`，选择 HTML 文件，填写软件名称并按需选择图标和生成文件的保存目录。输出文件名会随软件名称更新。勾选“打包后创建桌面快捷方式”可为生成的 EXE 创建快捷方式。
 
 - 图标支持 ICO 和 PNG。推荐使用包含多种尺寸的 ICO。PNG 须为不超过 256×256 的正方形、8 位 RGB 或 RGBA 图片。
 - 轻量模式默认开启，使用电脑上已安装的 Edge 或 Chrome。生成文件较小，浏览器窗口图标可能由浏览器决定。
@@ -44,6 +47,11 @@ python -m PyInstaller --noconfirm --workpath build\stub --distpath dist stub.spe
 python -m PyInstaller --noconfirm --workpath build\builder --distpath dist HTML2EXE.spec
 python -m unittest discover -s tests -v
 ```
+
+制作安装包需要 Inno Setup 6.5 或更新版本。在构建好 `dist\HTML2EXE.exe` 后运行 `build_installer.bat`。安装包输出到 `dist\installer`。
+
+`installer/ChineseSimplified.isl` 来自 [Inno Setup 官方语言文件](https://github.com/jrsoftware/issrc/blob/main/Files/Languages/ChineseSimplified.isl)，保留原作者署名。
+相关许可声明保存在 `installer/INNO-LICENSE.txt`。
 
 Windows 图标写入和 EXE 构建需在 Windows 上执行。输出仅适用于 Windows。项目面向静态网页，Node.js 服务端项目需先生成静态构建产物。
 
