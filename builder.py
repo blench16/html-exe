@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 import payload
 from exe_icon import icon_images, make_icon_stub
 from windows_shell import known_folder, create_shortcut
+from web_assets import collect
 
 MAX_TOTAL = 300 * 1024 * 1024
 SKIP_DIRS = {"__pycache__", "node_modules", ".git"}
@@ -75,7 +76,7 @@ def localize(text, log, fetch=fetch_url):
     return text, extra
 
 
-def build_zip(html_path, include_folder, offline, title, width, height, log, skip_paths=()):
+def build_zip(html_path, include_folder, offline, title, width, height, log, skip_paths=(), additional_paths=()):
     html_path = Path(html_path).resolve()
     if html_path.suffix.lower() not in (".html", ".htm") or not html_path.is_file():
         raise RuntimeError("请选择存在的 .html 或 .htm 文件。")
@@ -97,22 +98,16 @@ def build_zip(html_path, include_folder, offline, title, width, height, log, ski
                 log("  没有需要下载的在线资源。")
         except UnicodeDecodeError:
             log("  网页不是 UTF-8 编码，跳过离线化。")
-    entry = html_path.name if include_folder else "index.html"
-    skip = {Path(p).resolve() for p in skip_paths}
+    entry = html_path.name
+    files = collect(html_path, include_folder, skip_paths, MAX_TOTAL - sum(map(len, extra.values())), additional_paths)
+    if any(p.relative_to(folder).as_posix().casefold() == "app.json" for p in files):
+        raise RuntimeError("网页资源中存在保留文件名 app.json，请先重命名该文件。")
+    log(f"已收集 {len(files)} 个本地文件，共 {sum(p.stat().st_size for p in files) / 1048576:.1f} MB。")
     buf = io.BytesIO()
-    total = len(raw)
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        if include_folder:
-            for p in folder.rglob("*"):
-                if p.is_symlink() or not p.is_file() or p == html_path or p.resolve() in skip:
-                    continue
-                rel = p.relative_to(folder)
-                if any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts):
-                    continue
-                total += p.stat().st_size
-                if total > MAX_TOTAL:
-                    raise RuntimeError("文件夹内容超过 300MB。请只放网页需要的文件，或取消“打包整个文件夹”。")
-                z.write(p, rel.as_posix())
+        for p in files:
+            if p != html_path:
+                z.write(p, p.relative_to(folder).as_posix())
         z.writestr(entry, raw)
         for name, data in extra.items():
             z.writestr(name, data)
@@ -122,14 +117,15 @@ def build_zip(html_path, include_folder, offline, title, width, height, log, ski
 
 
 def do_build(html, out, title, width, height, include_folder, offline, log,
-             icon=None, lightweight=True):
+             icon=None, lightweight=True, additional_paths=()):
     stub = resource("stub_browser.exe" if lightweight else "stub.exe")
     if not stub:
         raise RuntimeError("缺少所选模式的启动器，请用 build_all.bat 重新生成本软件。")
     if not os.path.isfile(html):
         raise RuntimeError("请先选择一个存在的 HTML 文件。")
     log("正在收集文件……")
-    data = build_zip(html, include_folder, offline, title, width, height, log, skip_paths=[out])
+    data = build_zip(html, include_folder, offline, title, width, height, log,
+                     skip_paths=[out], additional_paths=additional_paths)
     stub_mb = os.path.getsize(stub) / 1048576
     log(f"启动器 {stub_mb:.1f} MB + 网页数据 {len(data) / 1024:.0f} KB，正在生成 exe……")
     if icon:
@@ -209,27 +205,21 @@ def main_gui():
     st.configure("Thin.Horizontal.TProgressbar", troughcolor=PANEL, background=FG, bordercolor=PANEL,
                  lightcolor=FG, darkcolor=FG, thickness=px(3))
 
-    v_html, v_name, v_out = tk.StringVar(), tk.StringVar(value="我的应用"), tk.StringVar()
+    v_html, v_name = tk.StringVar(), tk.StringVar(value="我的应用")
     downloads = known_folder("downloads")
     v_dir = tk.StringVar(value=str(downloads if downloads.is_dir() else Path.home()))
     v_shortcut = tk.BooleanVar(value=True)
     v_w, v_h = tk.StringVar(value="1280"), tk.StringVar(value="800")
     v_folder, v_off = tk.BooleanVar(value=False), tk.BooleanVar(value=True)
     v_icon, v_light = tk.StringVar(), tk.BooleanVar(value=True)
+    additional_files = []
+    additional_label = tk.StringVar(value="未添加补充文件")
 
     def filename_for(name):
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip().rstrip(". ") or "app"
         if re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", name):
             name = "_" + name
         return name + ".exe"
-
-    def sync_name(*_):
-        folder = v_dir.get().strip()
-        v_out.set(str(Path(folder) / filename_for(v_name.get())) if folder else "")
-
-    v_name.trace_add("write", sync_name)
-    v_dir.trace_add("write", sync_name)
-    sync_name()
 
     wrap = ttk.Frame(root, padding=(px(32), px(28), px(32), px(20)))
     wrap.pack(fill="both", expand=True)
@@ -245,6 +235,24 @@ def main_gui():
         if p:
             v_html.set(p)
             v_name.set(Path(p).stem)
+            additional_files.clear()
+            additional_label.set("未添加补充文件")
+
+    def pick_additional():
+        if not v_html.get() or not Path(v_html.get()).is_file():
+            return messagebox.showinfo("补充文件", "请先选择 HTML 文件。")
+        folder = Path(v_html.get()).resolve().parent
+        files = filedialog.askopenfilenames(title="选择网页动态加载的本地文件", initialdir=str(folder))
+        if not files:
+            return
+        if any(not Path(p).resolve().is_relative_to(folder) for p in files):
+            return messagebox.showerror("补充文件", "请选择 HTML 所在文件夹内的文件。")
+        additional_files[:] = list(dict.fromkeys([*additional_files, *files]))
+        additional_label.set(f"已添加 {len(additional_files)} 个文件")
+
+    def clear_additional():
+        additional_files.clear()
+        additional_label.set("未添加补充文件")
 
     def pick_dir():
         p = filedialog.askdirectory(title="选择 EXE 保存目录", initialdir=v_dir.get() or str(Path.home()))
@@ -285,21 +293,31 @@ def main_gui():
     ttk.Entry(sz, textvariable=v_h, width=6).pack(side="left")
 
     path_row("下载目录（EXE 保存位置）", v_dir, "选择", pick_dir, top=px(16))
-    output_box = ttk.Frame(wrap)
-    output_box.pack(fill="x", pady=(px(8), 0))
-    label(output_box, "输出文件")
-    ttk.Entry(output_box, textvariable=v_out, state="readonly").pack(fill="x")
-    path_row("EXE 图标（可选，ICO 或 PNG）", v_icon, "选择", pick_icon, top=px(16))
+    icon_box = ttk.Frame(wrap)
+    icon_box.pack(fill="x", pady=(px(16), 0))
+    label(icon_box, "EXE 图标")
+    icon_line = ttk.Frame(icon_box)
+    icon_line.pack(fill="x")
+    icon_display = tk.StringVar(value="内置 HTML2EXE 图标")
+    v_icon.trace_add("write", lambda *_: icon_display.set(v_icon.get() or "内置 HTML2EXE 图标"))
+    ttk.Entry(icon_line, textvariable=icon_display, state="readonly").pack(side="left", fill="x", expand=True)
+    ttk.Button(icon_line, text="选择", command=pick_icon).pack(side="left", padx=(px(8), 0))
+    ttk.Button(icon_line, text="恢复默认", command=lambda: v_icon.set("")).pack(side="left", padx=(px(8), 0))
 
     opts = ttk.Frame(wrap)
     opts.pack(fill="x", pady=(px(20), 0))
     ttk.Checkbutton(opts, text="打包后创建桌面快捷方式", variable=v_shortcut).pack(anchor="w")
     ttk.Checkbutton(opts, text="轻量模式（使用系统 Edge 或 Chrome）", variable=v_light).pack(anchor="w")
-    ttk.Checkbutton(opts, text="同时打包 HTML 所在文件夹", variable=v_folder).pack(anchor="w")
-    ttk.Label(opts, text="仅当网页还用到同文件夹里的 CSS、JS、图片时才需要勾选",
+    ttk.Checkbutton(opts, text="打包整个 HTML 文件夹（高级）", variable=v_folder).pack(anchor="w")
+    ttk.Label(opts, text="默认自动收集网页引用的本地资源。勾选后会包含文件夹中的其他文件。",
               style="Dim.TLabel").pack(anchor="w", padx=(px(24), 0), pady=(0, px(10)))
+    extra_line = ttk.Frame(opts)
+    extra_line.pack(fill="x", padx=(px(24), 0), pady=(0, px(10)))
+    ttk.Button(extra_line, text="补充资源", command=pick_additional).pack(side="left")
+    ttk.Button(extra_line, text="清空", command=clear_additional).pack(side="left", padx=px(6))
+    ttk.Label(extra_line, textvariable=additional_label, style="Dim.TLabel").pack(side="left")
     ttk.Checkbutton(opts, text="把在线脚本和样式下载到本地", variable=v_off).pack(anchor="w")
-    ttk.Label(opts, text="打包后无需联网也能正常使用",
+    ttk.Label(opts, text="尝试保存在线脚本和样式，其他网络服务仍需联网。",
               style="Dim.TLabel").pack(anchor="w", padx=(px(24), 0))
 
     btn = ttk.Button(wrap, text="开始打包", style="Primary.TButton")
@@ -327,32 +345,19 @@ def main_gui():
             logbox.config(state="disabled")
         root.after(0, w)
 
-    def folder_size_over(folder, limit):
-        total = 0
-        for dp, dn, fn in os.walk(folder):
-            dn[:] = [d for d in dn if d not in SKIP_DIRS and not d.startswith(".")]
-            for f in fn:
-                try:
-                    total += os.path.getsize(os.path.join(dp, f))
-                except OSError:
-                    pass
-                if total > limit:
-                    return True
-        return False
-
     def start():
         try:
             w, h = int(v_w.get()), int(v_h.get())
         except ValueError:
             return messagebox.showerror("HTML 转 EXE", "窗口大小请填数字。")
-        name, out = v_name.get().strip(), v_out.get().strip()
-        if not v_html.get() or not name or not out.lower().endswith(".exe"):
-            return messagebox.showerror("HTML 转 EXE", "请选择 HTML 文件、填写名称，并确保输出路径以 .exe 结尾。")
+        name = v_name.get().strip()
+        if not v_html.get() or not name:
+            return messagebox.showerror("HTML 转 EXE", "请选择 HTML 文件并填写软件名称。")
         if len(name) > 100:
             return messagebox.showerror("HTML 转 EXE", "软件名称不能超过 100 个字符。")
         if not v_dir.get().strip() or not Path(v_dir.get().strip()).is_dir():
             return messagebox.showerror("HTML 转 EXE", "请选择存在的下载目录。")
-        out = str(Path(out).resolve())
+        out = str((Path(v_dir.get().strip()) / filename_for(name)).resolve())
         icon = v_icon.get().strip() or None
         if icon:
             try:
@@ -365,14 +370,15 @@ def main_gui():
             return messagebox.showerror("HTML 转 EXE", "输出位置指向一个文件夹，请选择 .exe 文件路径。")
         if os.path.exists(out) and not messagebox.askyesno("覆盖现有文件", f"文件已存在：\n{out}\n\n要覆盖它吗？"):
             return
-        if v_folder.get() and folder_size_over(os.path.dirname(v_html.get()), 20 * 1024 * 1024):
-            if not messagebox.askokcancel("HTML 转 EXE", "该文件夹超过 20 MB，会让软件变得很大。\n\n确定要把整个文件夹一起打包吗？"):
+        if v_folder.get():
+            if not messagebox.askokcancel("HTML 转 EXE", "整个文件夹可能包含与网页无关的大文件。\n\n确定要全部打包吗？"):
                 return
         open_btn.pack_forget()
         btn.config(state="disabled", text="正在打包…")
         bar.start(12)
         html, include_folder, offline, lightweight = v_html.get(), v_folder.get(), v_off.get(), v_light.get()
         want_shortcut = v_shortcut.get()
+        extra_files = tuple(additional_files)
 
         def work():
             ok = False
@@ -380,7 +386,7 @@ def main_gui():
             shortcut_error = None
             try:
                 ok = do_build(html, out, name, w, h, include_folder, offline, log,
-                              icon=icon, lightweight=lightweight)
+                              icon=icon, lightweight=lightweight, additional_paths=extra_files)
                 if ok and want_shortcut:
                     try:
                         shortcut = create_shortcut(out)

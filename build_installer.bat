@@ -10,4 +10,4 @@ if not exist "dist\HTML2EXE.exe" (
 )
 "%ISCC%" installer\HTML2EXE.iss
 if errorlevel 1 exit /b 1
-echo Installer: dist\installer\HTML2EXE-Setup-v0.5.0.exe
+echo Installer: dist\installer\HTML2EXE-Setup-v0.6.0.exe
