@@ -19,7 +19,7 @@ a = Analysis(
     runtime_hooks=[],
     excludes=['tkinter', 'PyQt5', 'PyQt6', 'PySide2', 'PySide6', 'qtpy', 'numpy', 'pandas', 'matplotlib', 'scipy', 'PIL', 'IPython'],
     noarchive=False,
-    optimize=0,
+    optimize=1,
 )
 pyz = PYZ(a.pure)
 

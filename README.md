@@ -1,37 +1,47 @@
 # HTML2EXE
 
-将单页 HTML 或本地网页文件夹打包成 Windows 桌面程序。打包器内置 Python、PyInstaller 和 pywebview；生成后的应用把网页压入 EXE，并优先使用 Microsoft Edge WebView2 显示页面。
+将静态 HTML 网页打包为 Windows EXE。可设置应用名称、窗口尺寸、输出位置和 EXE 图标。
 
-## 功能
+## 本次更新
 
-- 选择 `.html` / `.htm` 文件，设置应用名、窗口尺寸和 EXE 保存位置。
-- 可将 HTML 同目录的 CSS、JavaScript、图片等资源一起打包。
-- 可把 HTML 引用的在线脚本和样式表下载到本地，方便离线打开。
-- 输出文件采用原子写入；覆盖已有 EXE 前会询问。
-- 运行时校验附加数据的 SHA-256，并在解压前检查 ZIP 路径、重名文件、符号链接和解压体积。
-- 首选 Edge WebView2；启动失败时尝试 Edge 或 Chrome 的应用窗口。
+- 支持选择 ICO 或 PNG 图标，并写入生成的 EXE。
+- 软件名称会同步到默认 EXE 文件名。手动指定输出路径后保留该路径。
+- 新增默认开启的轻量模式，使用系统 Edge 或 Chrome。关闭后可使用 WebView2 模式。
+- 更新构建脚本，加入两种启动器和自动测试。
+
+本机测试中，轻量启动器约 10.19 MiB，WebView 启动器约 14.71 MiB。实际生成文件还包含网页资源，大小会随内容变化。
 
 ## 使用
 
-直接打开 `HTML2EXE.exe`，选择网页入口文件。若网页依赖旁边的资源文件，勾选“同时打包 HTML 所在文件夹”。确认软件名称、窗口尺寸和输出位置后开始打包。
+打开 `HTML2EXE.exe`，选择 HTML 文件，填写软件名称并按需选择图标。默认输出文件名会随软件名称更新。通过“另存为”指定路径后，文件名由你自行管理。
 
-如果页面需要网络访问，保留在线链接即可；勾选“把在线脚本和样式下载到本地”后，打包器会尝试把 HTML 中的远程 `<script src>` 和样式表保存到应用包中。失败的资源会保留原在线地址并写入日志。
+- 图标支持 ICO 和 PNG。推荐使用包含多种尺寸的 ICO。PNG 须为不超过 256×256 的正方形、8 位 RGB 或 RGBA 图片。
+- 轻量模式默认开启，使用电脑上已安装的 Edge 或 Chrome。生成文件较小，浏览器窗口图标可能由浏览器决定。
+- 关闭轻量模式后，程序优先使用 WebView2 窗口，启动失败时尝试 Edge 或 Chrome。使用 WebView2 需要安装相应运行时。
+- 网页依赖同目录资源时，勾选“同时打包 HTML 所在文件夹”。建议将网页资源放在独立文件夹中。
+- 在线脚本和样式可尝试下载到包内。下载失败会保留原链接。在线 API、登录服务等仍需要网络。
 
-生成的程序第一次启动时会把网页文件解压到 `%LOCALAPPDATA%\HTMLApps`。运行电脑需要 Microsoft Edge WebView2 Runtime；若不可用，程序会尝试启动 Edge 或 Chrome。页面自身如果依赖在线 API、登录服务或跨域能力，离线打包不会替代这些网站服务。
+首次运行会将网页资源解压到 `%LOCALAPPDATA%\HTMLApps`。文件夹打包会跳过 `.git`、`node_modules`、缓存目录和隐藏路径。网页及资源总量上限为 300 MB。
 
 ## 从源码构建
 
-需要 Windows、Python 3 和可联网安装依赖。运行：
+在 Windows 上安装 Python 3，运行 `build_all.bat`。脚本在 `.venv_build` 内安装 PyInstaller 和 pywebview，构建两种启动器及图形打包器。产物位于 `dist`。
+
+也可在已安装依赖的 Python 环境中依次运行以下命令。
 
 ```bat
-build_all.bat
+python -m PyInstaller --noconfirm --workpath build\browser --distpath dist stub_browser.spec
+python -m PyInstaller --noconfirm --workpath build\stub --distpath dist stub.spec
+python -m PyInstaller --noconfirm --workpath build\builder --distpath dist HTML2EXE.spec
+python -m unittest discover -s tests -v
 ```
 
-构建产物位于 `dist\HTML2EXE.exe`。脚本将工作文件保存在 `build\`，不会清空整个 `build` 或 `dist` 目录。
+Windows 图标写入和 EXE 构建需在 Windows 上执行。输出仅适用于 Windows。项目面向静态网页，Node.js 服务端项目需先生成静态构建产物。
 
-## 格式限制
+## 文件说明
 
-- 网页和打包文件夹总量上限为 300 MB；生成程序解压数据上限为 350 MB。
-- 打包文件夹会跳过 `.git`、`node_modules`、缓存目录和隐藏目录。
-- 不支持把 Node.js 服务端项目直接变为原生应用；请先构建成静态网页，再选择构建产物中的 HTML。
-- 输出程序是 Windows 可执行文件，无法在 macOS 或 Linux 上运行。
+- `builder.py` 提供图形界面、资源收集和打包流程。
+- `exe_icon.py` 处理 ICO、PNG 和 Windows EXE 图标。
+- `stub.py`、`stub_browser.py` 分别提供 WebView 和轻量启动入口。
+- `payload.py` 负责写入和读取附加网页数据。
+- `*.spec` 和 `build_all.bat` 用于构建，`tests` 包含自动测试。

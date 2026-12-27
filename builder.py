@@ -1,8 +1,9 @@
 """HTML2EXE 打包器：选一个 HTML，生成可双击运行的独立 exe。"""
-import os, sys, io, re, json, zipfile, threading, subprocess, urllib.request
+import os, sys, io, re, json, zipfile, threading, subprocess, urllib.request, tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 import payload
+from exe_icon import icon_images, make_icon_stub
 
 MAX_TOTAL = 300 * 1024 * 1024
 SKIP_DIRS = {"__pycache__", "node_modules", ".git"}
@@ -119,17 +120,24 @@ def build_zip(html_path, include_folder, offline, title, width, height, log, ski
     return buf.getvalue()
 
 
-def do_build(html, out, title, width, height, include_folder, offline, log):
-    stub = resource("stub.exe")
+def do_build(html, out, title, width, height, include_folder, offline, log,
+             icon=None, lightweight=True):
+    stub = resource("stub_browser.exe" if lightweight else "stub.exe")
     if not stub:
-        raise RuntimeError("缺少 stub.exe 模板，请用 build_all.bat 重新生成本软件。")
+        raise RuntimeError("缺少所选模式的启动器，请用 build_all.bat 重新生成本软件。")
     if not os.path.isfile(html):
         raise RuntimeError("请先选择一个存在的 HTML 文件。")
     log("正在收集文件……")
     data = build_zip(html, include_folder, offline, title, width, height, log, skip_paths=[out])
     stub_mb = os.path.getsize(stub) / 1048576
     log(f"启动器 {stub_mb:.1f} MB + 网页数据 {len(data) / 1024:.0f} KB，正在生成 exe……")
-    payload.pack(stub, data, out)
+    if icon:
+        log("正在设置 EXE 图标……")
+        with tempfile.TemporaryDirectory(prefix="html2exe-icon-") as temp:
+            custom_stub = make_icon_stub(stub, icon, temp)
+            payload.pack(custom_stub, data, out)
+    else:
+        payload.pack(stub, data, out)
     log(f"成品大小 {os.path.getsize(out) / 1048576:.1f} MB")
     log("正在自检……")
     flags = 0x08000000 if os.name == "nt" else 0
@@ -163,8 +171,8 @@ def main_gui():
     def px(n):
         return int(n * scale)
 
-    root.geometry(f"{px(600)}x{px(680)}")
-    root.minsize(px(520), px(620))
+    root.geometry(f"{px(620)}x{px(780)}")
+    root.minsize(px(540), px(700))
 
     fams = set(tkfont.families())
     ui = next((f for f in ("Microsoft YaHei UI", "Segoe UI") if f in fams), "TkDefaultFont")
@@ -207,6 +215,20 @@ def main_gui():
     v_html, v_name, v_out = tk.StringVar(), tk.StringVar(value="我的应用"), tk.StringVar()
     v_w, v_h = tk.StringVar(value="1280"), tk.StringVar(value="800")
     v_folder, v_off = tk.BooleanVar(value=False), tk.BooleanVar(value=True)
+    v_icon, v_light = tk.StringVar(), tk.BooleanVar(value=True)
+    auto_out = [True]
+
+    def filename_for(name):
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip().rstrip(". ") or "app"
+        if re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", name):
+            name = "_" + name
+        return name + ".exe"
+
+    def sync_name(*_):
+        if auto_out[0] and v_out.get():
+            v_out.set(str(Path(v_out.get()).parent / filename_for(v_name.get())))
+
+    v_name.trace_add("write", sync_name)
 
     wrap = ttk.Frame(root, padding=(px(32), px(28), px(32), px(20)))
     wrap.pack(fill="both", expand=True)
@@ -220,15 +242,22 @@ def main_gui():
     def pick_html():
         p = filedialog.askopenfilename(title="选择 HTML 文件", filetypes=[("HTML", "*.html *.htm")])
         if p:
+            auto_out[0] = True
             v_html.set(p)
             v_name.set(Path(p).stem)
-            v_out.set(str(desktop / (Path(p).stem + ".exe")))
+            v_out.set(str(desktop / filename_for(v_name.get())))
 
     def pick_out():
         p = filedialog.asksaveasfilename(title="保存为", defaultextension=".exe", filetypes=[("程序", "*.exe")],
                                          initialfile=Path(v_out.get() or "app.exe").name)
         if p:
+            auto_out[0] = False
             v_out.set(p)
+
+    def pick_icon():
+        p = filedialog.askopenfilename(title="选择 EXE 图标", filetypes=[("图标或 PNG", "*.ico *.png")])
+        if p:
+            v_icon.set(p)
 
     def path_row(text, var, btn_text, cmd, top=0):
         box = ttk.Frame(wrap)
@@ -237,7 +266,9 @@ def main_gui():
         line = ttk.Frame(box)
         line.pack(fill="x")
         ttk.Button(line, text=btn_text, command=cmd).pack(side="right", padx=(px(8), 0))
-        ttk.Entry(line, textvariable=var).pack(side="left", fill="x", expand=True)
+        entry = ttk.Entry(line, textvariable=var)
+        entry.pack(side="left", fill="x", expand=True)
+        return entry
 
     path_row("HTML 文件", v_html, "选择", pick_html)
 
@@ -256,10 +287,15 @@ def main_gui():
     ttk.Label(sz, text="×", style="Dim.TLabel").pack(side="left", padx=px(6))
     ttk.Entry(sz, textvariable=v_h, width=6).pack(side="left")
 
-    path_row("输出位置", v_out, "另存为", pick_out, top=px(16))
+    out_entry = path_row("输出位置", v_out, "另存为", pick_out, top=px(16))
+    out_entry.bind("<KeyPress>", lambda _: auto_out.__setitem__(0, False))
+    out_entry.bind("<<Paste>>", lambda _: auto_out.__setitem__(0, False))
+    out_entry.bind("<<Cut>>", lambda _: auto_out.__setitem__(0, False))
+    path_row("EXE 图标（可选，ICO 或 PNG）", v_icon, "选择", pick_icon, top=px(16))
 
     opts = ttk.Frame(wrap)
     opts.pack(fill="x", pady=(px(20), 0))
+    ttk.Checkbutton(opts, text="轻量模式（使用系统 Edge 或 Chrome）", variable=v_light).pack(anchor="w")
     ttk.Checkbutton(opts, text="同时打包 HTML 所在文件夹", variable=v_folder).pack(anchor="w")
     ttk.Label(opts, text="仅当网页还用到同文件夹里的 CSS、JS、图片时才需要勾选",
               style="Dim.TLabel").pack(anchor="w", padx=(px(24), 0), pady=(0, px(10)))
@@ -315,6 +351,12 @@ def main_gui():
             return messagebox.showerror("HTML 转 EXE", "请选择 HTML 文件、填写名称，并确保输出路径以 .exe 结尾。")
         if len(name) > 100:
             return messagebox.showerror("HTML 转 EXE", "软件名称不能超过 100 个字符。")
+        icon = v_icon.get().strip() or None
+        if icon:
+            try:
+                icon_images(icon)
+            except (OSError, ValueError) as e:
+                return messagebox.showerror("HTML 转 EXE", f"图标无法使用：{e}")
         if not (320 <= w <= 7680 and 240 <= h <= 4320):
             return messagebox.showerror("HTML 转 EXE", "窗口宽度需为 320–7680，高度需为 240–4320。")
         if os.path.isdir(out):
@@ -327,11 +369,13 @@ def main_gui():
         open_btn.pack_forget()
         btn.config(state="disabled", text="正在打包…")
         bar.start(12)
+        html, include_folder, offline, lightweight = v_html.get(), v_folder.get(), v_off.get(), v_light.get()
 
         def work():
             ok = False
             try:
-                ok = do_build(v_html.get(), out, name, w, h, v_folder.get(), v_off.get(), log)
+                ok = do_build(html, out, name, w, h, include_folder, offline, log,
+                              icon=icon, lightweight=lightweight)
             except Exception as e:
                 log(f"失败：{e}")
 

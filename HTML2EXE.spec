@@ -5,14 +5,14 @@ a = Analysis(
     ['builder.py'],
     pathex=[],
     binaries=[],
-    datas=[('dist/stub.exe', '.')],
+    datas=[('dist/stub.exe', '.'), ('dist/stub_browser.exe', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[],
     noarchive=False,
-    optimize=0,
+    optimize=1,
 )
 pyz = PYZ(a.pure)
 

@@ -14,14 +14,17 @@ echo [2/4] Installing build dependencies...
 python -m pip install --no-cache-dir --upgrade pyinstaller pywebview
 if errorlevel 1 goto fail
 
-echo [3/4] Building WebView runtime...
-python -m PyInstaller --noconfirm --clean --noconsole --onefile --collect-all webview --workpath build\stub --distpath dist --exclude-module tkinter --exclude-module PyQt5 --exclude-module PyQt6 --exclude-module PySide2 --exclude-module PySide6 --exclude-module qtpy --exclude-module numpy --exclude-module pandas --exclude-module matplotlib --exclude-module scipy --exclude-module PIL --exclude-module IPython --name stub stub.py
+echo [3/4] Building runtimes...
+python -m PyInstaller --noconfirm --clean --workpath build\browser --distpath dist stub_browser.spec
+if errorlevel 1 goto fail
+if not exist dist\stub_browser.exe goto fail
+python -m PyInstaller --noconfirm --clean --workpath build\stub --distpath dist stub.spec
 if errorlevel 1 goto fail
 if not exist dist\stub.exe goto fail
 for %%F in (dist\stub.exe) do echo stub.exe size: %%~zF bytes
 
 echo [4/4] Building HTML2EXE...
-python -m PyInstaller --noconfirm --clean --noconsole --onefile --workpath build\builder --distpath dist --add-data "dist\stub.exe;." --name HTML2EXE builder.py
+python -m PyInstaller --noconfirm --clean --workpath build\builder --distpath dist HTML2EXE.spec
 if errorlevel 1 goto fail
 if not exist dist\HTML2EXE.exe goto fail
 

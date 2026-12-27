@@ -163,7 +163,7 @@ def run_webview(cfg: dict, entry: Path) -> None:
                   storage_path=str(_profile_path(cfg, "webview")))
 
 
-def main() -> None:
+def main(browser_only: bool = False) -> None:
     selftest = "--selftest" in sys.argv
     data = payload.read(sys.executable)
     if data is None:
@@ -180,6 +180,12 @@ def main() -> None:
         return
     if selftest:
         sys.exit(0)
+    if browser_only:
+        try:
+            run_browser(cfg, entry)
+        except Exception as exc:
+            msg(f"网页窗口启动失败：\n{exc}", cfg["title"])
+        return
     try:
         run_webview(cfg, entry)
     except Exception:
