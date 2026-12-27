@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 a = Analysis(
     ['stub_browser.py'],
     pathex=[], binaries=[], datas=[], hiddenimports=[],
@@ -10,6 +11,7 @@ a = Analysis(
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, a.binaries, a.datas, [], name='stub_browser',
+    icon=os.path.join(SPECPATH, 'assets', 'html2exe.ico'),
     debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
     console=False,
 )

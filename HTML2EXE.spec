@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 
 
 a = Analysis(
@@ -23,6 +24,7 @@ exe = EXE(
     a.datas,
     [],
     name='HTML2EXE',
+    icon=os.path.join(SPECPATH, 'assets', 'html2exe.ico'),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

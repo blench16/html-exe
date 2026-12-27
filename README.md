@@ -1,8 +1,14 @@
 # HTML2EXE
 
+<img src="assets/html2exe.png" width="96" height="96" alt="HTML2EXE 图标">
+
 将静态 HTML 网页打包为 Windows EXE。可设置应用名称、窗口尺寸、输出位置和 EXE 图标。
 
+可从 [最新发行版](https://github.com/blench16/html-exe/releases/latest) 下载 Windows 打包工具。
+
 ## 本次更新
+
+- 添加 HTML2EXE 专属图标，应用于打包工具和默认启动器。用户仍可为输出 EXE 选择自己的图标。
 
 - 支持选择 ICO 或 PNG 图标，并写入生成的 EXE。
 - 软件名称会同步到默认 EXE 文件名。手动指定输出路径后保留该路径。
@@ -45,3 +51,4 @@ Windows 图标写入和 EXE 构建需在 Windows 上执行。输出仅适用于 
 - `stub.py`、`stub_browser.py` 分别提供 WebView 和轻量启动入口。
 - `payload.py` 负责写入和读取附加网页数据。
 - `*.spec` 和 `build_all.bat` 用于构建，`tests` 包含自动测试。
+- `assets` 保存图标 PNG、ICO 和可重新生成图标的 PowerShell 脚本。

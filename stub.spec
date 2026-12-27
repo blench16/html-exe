@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 from PyInstaller.utils.hooks import collect_all
 
 datas = []
@@ -30,6 +31,7 @@ exe = EXE(
     a.datas,
     [],
     name='stub',
+    icon=os.path.join(SPECPATH, 'assets', 'html2exe.ico'),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
